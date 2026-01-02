@@ -1,0 +1,35 @@
+# ============================================
+# Simple RAG Application - Python Dependencies
+# ============================================
+# Install dengan: pip install -r requirements.txt
+# ============================================
+
+# LangChain Core - Framework utama untuk membangun aplikasi LLM
+langchain
+
+# LangChain OpenAI - Integrasi dengan OpenAI (GPT-5.1 & Embeddings)
+langchain-openai
+
+# LangChain Pinecone - Integrasi dengan Pinecone vector database
+langchain-pinecone
+
+# LangChain Text Splitters - Untuk memecah dokumen menjadi chunks
+langchain-text-splitters
+
+# Pinecone Client - SDK resmi Pinecone
+pinecone
+
+# Flask - Web framework untuk backend API
+flask
+
+# Flask-CORS - Untuk handle Cross-Origin Resource Sharing
+flask-cors
+
+# Python Dotenv - Untuk load environment variables dari .env
+python-dotenv
+
+# Pydantic - Data validation dan settings management
+pydantic
+
+# Pydantic Settings - Extension untuk settings management
+pydantic-settings
