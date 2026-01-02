@@ -38,7 +38,6 @@ from pathlib import Path
 sys.path.append(str(Path(__file__).parent))
 
 from config import settings
-from services import ChatService
 from logger import log_app, get_logger
 
 
@@ -52,9 +51,20 @@ app = Flask(
 # Enable CORS untuk development
 CORS(app)
 
-# Inisialisasi services
-chat_service = ChatService()
+# Lazy initialization untuk services
+# ChatService hanya dibuat saat pertama kali dibutuhkan
+_chat_service = None
 logger = get_logger()
+
+
+def get_chat_service():
+    """Get atau create ChatService (lazy initialization)."""
+    global _chat_service
+    if _chat_service is None:
+        from services import ChatService
+        log_app("info", "Creating ChatService...")
+        _chat_service = ChatService()
+    return _chat_service
 
 
 # ============================================
@@ -123,6 +133,9 @@ def chat():
             conversation_id=conversation_id
         )
         
+        # Get chat service (lazy initialization)
+        chat_service = get_chat_service()
+        
         # Process chat
         result = chat_service.chat(
             message=message,
@@ -164,6 +177,7 @@ def list_conversations():
     }
     """
     try:
+        chat_service = get_chat_service()
         conversations = chat_service.list_conversations()
         
         return jsonify({
@@ -193,6 +207,7 @@ def create_conversation():
     }
     """
     try:
+        chat_service = get_chat_service()
         conversation_id = chat_service.create_conversation()
         
         log_app("info", "New conversation created", conversation_id=conversation_id)
@@ -227,6 +242,7 @@ def get_conversation(conversation_id: str):
     }
     """
     try:
+        chat_service = get_chat_service()
         messages = chat_service.get_conversation_history(conversation_id)
         
         return jsonify({
@@ -256,6 +272,7 @@ def delete_conversation(conversation_id: str):
     }
     """
     try:
+        chat_service = get_chat_service()
         success = chat_service.delete_conversation(conversation_id)
         
         if success:
@@ -302,6 +319,7 @@ if __name__ == "__main__":
     print(f"📝 Debug Mode: {settings.flask_debug}")
     print("\n" + "=" * 60)
     print("💬 Buka browser dan mulai chat!")
+    print("   (Pinecone akan terhubung saat pertama kali chat)")
     print("=" * 60 + "\n")
     
     log_app("info", "Flask server starting", port=settings.flask_port)

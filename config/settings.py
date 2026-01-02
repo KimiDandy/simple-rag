@@ -60,7 +60,7 @@ class Settings(BaseSettings):
         description="Pinecone API Key untuk autentikasi"
     )
     pinecone_index_name: str = Field(
-        default="inspigo-pinecone",
+        default="",
         description="Nama index di Pinecone"
     )
     pinecone_namespace: str = Field(

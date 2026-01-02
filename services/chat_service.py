@@ -38,15 +38,10 @@ from langchain_core.messages import (
 )
 from langchain_core.documents import Document
 
-# Import dari modules internal
-import sys
-sys.path.append(str(Path(__file__).parent.parent))
-
 from config import settings
 from logger import get_logger, log_api_call, log_app
 from prompts import SYSTEM_PROMPT, format_rag_prompt
 from prompts.rag_prompt import format_context_from_documents
-from services.retrieval_service import RetrievalService
 
 
 # Direktori untuk menyimpan conversation history
@@ -61,6 +56,9 @@ class ChatService:
     - Integr retrieval dengan chat
     - Conversation history management
     - Token usage tracking
+    
+    PENTING: Menggunakan lazy initialization untuk services.
+    RetrievalService hanya dibuat saat chat pertama kali dipanggil.
     
     Contoh penggunaan:
         service = ChatService()
@@ -101,18 +99,29 @@ class ChatService:
             openai_api_key=self.openai_api_key
         )
         
-        # Inisialisasi RetrievalService
-        self.retrieval_service = RetrievalService()
+        # Lazy initialization untuk RetrievalService
+        # Hanya dibuat saat pertama kali dibutuhkan
+        self._retrieval_service = None
         
         # Pastikan direktori conversations ada
         CONVERSATIONS_DIR.mkdir(parents=True, exist_ok=True)
         
         log_app(
             "info",
-            "ChatService initialized",
+            "ChatService initialized (lazy mode)",
             model=self.model_name,
             temperature=self.temperature
         )
+    
+    @property
+    def retrieval_service(self):
+        """Lazy initialization untuk RetrievalService."""
+        if self._retrieval_service is None:
+            # Import here to avoid circular import issues
+            from services.retrieval_service import RetrievalService
+            log_app("info", "Creating RetrievalService...")
+            self._retrieval_service = RetrievalService()
+        return self._retrieval_service
     
     def _get_conversation_path(self, conversation_id: str) -> Path:
         """Get path file untuk conversation tertentu."""
@@ -279,14 +288,19 @@ class ChatService:
         if use_rag:
             log_app("info", "Retrieving relevant documents", query=message[:100])
             
-            retrieved_docs = self.retrieval_service.search(message)
-            context = format_context_from_documents(retrieved_docs)
-            
-            log_app(
-                "info",
-                f"Retrieved {len(retrieved_docs)} documents",
-                document_count=len(retrieved_docs)
-            )
+            try:
+                retrieved_docs = self.retrieval_service.search(message)
+                context = format_context_from_documents(retrieved_docs)
+                
+                log_app(
+                    "info",
+                    f"Retrieved {len(retrieved_docs)} documents",
+                    document_count=len(retrieved_docs)
+                )
+            except Exception as e:
+                log_app("warning", f"Retrieval failed: {e}, continuing without RAG")
+                context = ""
+                retrieved_docs = []
         
         # Step 2: Build messages
         messages = []

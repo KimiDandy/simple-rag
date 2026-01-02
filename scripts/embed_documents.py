@@ -29,10 +29,15 @@ PENJELASAN PROSES:
 """
 
 import sys
+import os
 from pathlib import Path
 
 # Add parent directory to path for imports
-sys.path.append(str(Path(__file__).parent.parent))
+project_root = Path(__file__).parent.parent
+sys.path.insert(0, str(project_root))
+
+# Change working directory to project root for .env loading
+os.chdir(project_root)
 
 from config import settings
 from utils import load_markdown_document, split_documents

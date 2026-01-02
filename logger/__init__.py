@@ -10,7 +10,8 @@ from .rag_logger import (
     get_logger,
     log_retrieval,
     log_api_call,
-    log_error
+    log_error,
+    log_app
 )
 
 __all__ = [
@@ -18,5 +19,7 @@ __all__ = [
     "get_logger",
     "log_retrieval",
     "log_api_call",
-    "log_error"
+    "log_error",
+    "log_app"
 ]
+

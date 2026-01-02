@@ -1,46 +1,23 @@
 """
 ============================================
-Embedding Service - Untuk Embed Dokumen ke Vector Database
+Embedding Service - Vektorisasi Dokumen ke Pinecone
 ============================================
-File ini berisi service untuk:
-1. Generate embeddings dari teks menggunakan OpenAI
-2. Upsert embeddings ke Pinecone vector database
+Service untuk embed dokumen ke vector database.
 
-PENJELASAN UNTUK PEMBELAJARAN:
-==========================================
-
-Apa itu Embedding?
-Embedding adalah representasi numerik (vektor) dari teks.
-Model embedding mengubah teks menjadi array angka yang
-menangkap makna semantik dari teks tersebut.
-
-Contoh:
-"kucing" → [0.1, 0.5, -0.3, ...]  (vektor 1536 dimensi)
-"anjing" → [0.15, 0.48, -0.25, ...]
-
-Teks dengan makna mirip akan memiliki vektor yang "dekat"
-dalam ruang vektor (similarity tinggi).
-
-Alur Embedding:
-1. Load dokumen → chunks
-2. Kirim chunks ke OpenAI Embedding API
-3. Dapat vektor untuk setiap chunk
-4. Simpan vektor + metadata ke Pinecone
+Pendekatan:
+- Direct Pinecone SDK (bukan LangChain wrapper)
+- embeddings.embed_documents() untuk generate vector
+- pinecone_index.upsert() untuk simpan ke Pinecone
 ============================================
 """
 
 import time
+import json
 from typing import List, Optional, Dict, Any
-from pathlib import Path
 
 from langchain_openai import OpenAIEmbeddings
-from langchain_pinecone import PineconeVectorStore
 from langchain_core.documents import Document
 from pinecone import Pinecone
-
-# Import dari modules internal
-import sys
-sys.path.append(str(Path(__file__).parent.parent))
 
 from config import settings
 from logger import get_logger, log_app
@@ -48,21 +25,9 @@ from logger import get_logger, log_app
 
 class EmbeddingService:
     """
-    Service class untuk mengelola embedding dan vector store.
+    Service untuk mengelola embedding dan penyimpanan ke Pinecone.
     
-    Class ini menangani:
-    - Inisialisasi koneksi ke OpenAI dan Pinecone
-    - Generate embeddings dari dokumen
-    - Upsert embeddings ke vector database
-    
-    Contoh penggunaan:
-        service = EmbeddingService()
-        
-        # Embed dokumen
-        documents = [Document(page_content="...")]
-        result = service.embed_documents(documents)
-        
-        print(f"Berhasil embed {result['documents_embedded']} dokumen")
+    Menggunakan direct Pinecone SDK untuk stabilitas.
     """
     
     def __init__(
@@ -73,16 +38,7 @@ class EmbeddingService:
         namespace: Optional[str] = None,
         embedding_model: Optional[str] = None
     ):
-        """
-        Inisialisasi EmbeddingService.
-        
-        Args:
-            openai_api_key: OpenAI API key (default dari settings)
-            pinecone_api_key: Pinecone API key (default dari settings)
-            index_name: Nama Pinecone index (default dari settings)
-            namespace: Namespace untuk vectors (default dari settings)
-            embedding_model: Model embedding (default dari settings)
-        """
+        """Inisialisasi EmbeddingService."""
         self.logger = get_logger()
         
         # Gunakan nilai dari settings jika tidak di-pass
@@ -98,35 +54,56 @@ class EmbeddingService:
             openai_api_key=self.openai_api_key
         )
         
-        # Inisialisasi Pinecone client
-        self.pinecone_client = Pinecone(api_key=self.pinecone_api_key)
-        
-        # Get index reference
-        self.index = self.pinecone_client.Index(self.index_name)
+        # Lazy initialization untuk Pinecone
+        self._pinecone_client = None
+        self._index = None
         
         log_app(
             "info",
-            f"EmbeddingService initialized",
+            f"EmbeddingService initialized (lazy mode)",
             embedding_model=self.embedding_model,
             index_name=self.index_name,
             namespace=self.namespace
         )
     
-    def get_vector_store(self) -> PineconeVectorStore:
+    @property
+    def pinecone_client(self):
+        """Lazy initialization untuk Pinecone client."""
+        if self._pinecone_client is None:
+            log_app("info", "Connecting to Pinecone...")
+            self._pinecone_client = Pinecone(api_key=self.pinecone_api_key)
+            log_app("info", "Pinecone client initialized")
+        return self._pinecone_client
+    
+    @property
+    def index(self):
+        """Lazy initialization untuk Pinecone index."""
+        if self._index is None:
+            log_app("info", f"Getting Pinecone index: {self.index_name}")
+            self._index = self.pinecone_client.Index(self.index_name)
+            log_app("info", "Pinecone index connected")
+        return self._index
+    
+    def _sanitize_metadata(self, md: dict) -> dict:
         """
-        Get atau create PineconeVectorStore instance.
-        
-        PineconeVectorStore adalah wrapper LangChain untuk
-        berinteraksi dengan Pinecone vector database.
-        
-        Returns:
-            PineconeVectorStore: Vector store instance
+        Pastikan metadata kompatibel dengan Pinecone.
+        Pinecone hanya mendukung: string, number, boolean, list of strings.
         """
-        return PineconeVectorStore(
-            index=self.index,
-            embedding=self.embeddings,
-            namespace=self.namespace
-        )
+        cleaned = {}
+        for k, v in md.items():
+            if isinstance(v, (str, int, float, bool)) or v is None:
+                cleaned[k] = v
+            elif isinstance(v, list):
+                if all(isinstance(item, (str, int, float, bool)) for item in v):
+                    cleaned[k] = [str(item) for item in v]
+                else:
+                    cleaned[k] = json.dumps(v, ensure_ascii=False)
+            else:
+                try:
+                    cleaned[k] = json.dumps(v, ensure_ascii=False)
+                except Exception:
+                    cleaned[k] = str(v)
+        return cleaned
     
     def embed_documents(
         self,
@@ -136,28 +113,12 @@ class EmbeddingService:
         """
         Embed list dokumen dan upsert ke Pinecone.
         
-        Method ini melakukan:
-        1. Generate embeddings untuk setiap dokumen
-        2. Upsert embeddings ke Pinecone dengan metadata
-        3. Return statistik proses
-        
         Args:
             documents: List Document objects untuk di-embed
-            batch_size: Jumlah dokumen per batch (untuk efisiensi)
+            batch_size: Jumlah dokumen per batch
         
         Returns:
             dict: Statistik proses embedding
-                - documents_embedded: Jumlah dokumen yang di-embed
-                - namespace: Namespace yang digunakan
-                - duration_seconds: Waktu proses
-        
-        Contoh:
-            service = EmbeddingService()
-            docs = load_markdown_document("file.md")
-            chunks = split_documents(docs)
-            
-            result = service.embed_documents(chunks)
-            print(f"Selesai dalam {result['duration_seconds']:.2f} detik")
         """
         if not documents:
             log_app("warning", "No documents to embed")
@@ -172,46 +133,51 @@ class EmbeddingService:
             batch_size=batch_size
         )
         
-        # Get vector store
-        vector_store = self.get_vector_store()
+        # Extract texts dan metadata dari documents
+        texts = []
+        metadatas = []
         
-        # Process in batches
-        total_embedded = 0
-        for i in range(0, len(documents), batch_size):
-            batch = documents[i:i + batch_size]
+        for i, doc in enumerate(documents):
+            texts.append(doc.page_content)
+            md = {
+                "chunk_index": i,
+                "namespace": self.namespace,
+                **doc.metadata
+            }
+            metadatas.append(self._sanitize_metadata(md))
+        
+        # Step 1: Generate embeddings
+        log_app("info", f"Generating embeddings for {len(texts)} chunks...")
+        embeddings_list = self.embeddings.embed_documents(texts)
+        log_app("info", f"Embeddings generated: {len(embeddings_list)} vectors")
+        
+        # Step 2: Prepare vectors untuk Pinecone
+        vectors_to_upsert = []
+        for i, (text, metadata, embedding) in enumerate(zip(texts, metadatas, embeddings_list)):
+            vector_id = f"simple-rag_{self.namespace}_{i}"
+            vectors_to_upsert.append({
+                "id": vector_id,
+                "values": embedding,
+                "metadata": {
+                    **metadata,
+                    "text": text
+                }
+            })
+        
+        # Step 3: Upsert ke Pinecone dalam batches
+        log_app("info", f"Upserting {len(vectors_to_upsert)} vectors to Pinecone...")
+        
+        num_batches = (len(vectors_to_upsert) + batch_size - 1) // batch_size
+        for i in range(0, len(vectors_to_upsert), batch_size):
+            batch = vectors_to_upsert[i:i + batch_size]
             batch_num = (i // batch_size) + 1
-            total_batches = (len(documents) + batch_size - 1) // batch_size
-            
-            log_app(
-                "info",
-                f"Processing batch {batch_num}/{total_batches}",
-                batch_size=len(batch)
-            )
-            
-            try:
-                # Upsert ke Pinecone
-                # add_documents akan otomatis:
-                # 1. Generate embeddings
-                # 2. Upsert ke Pinecone dengan metadata
-                vector_store.add_documents(batch)
-                
-                total_embedded += len(batch)
-                
-                log_app(
-                    "info",
-                    f"Batch {batch_num} completed",
-                    documents_in_batch=len(batch),
-                    total_embedded=total_embedded
-                )
-                
-            except Exception as e:
-                self.logger.log_error(e, context=f"Embedding batch {batch_num}")
-                raise
+            log_app("info", f"Upserting batch {batch_num}/{num_batches}...")
+            self.index.upsert(vectors=batch, namespace=self.namespace)
         
         duration = time.time() - start_time
         
         result = {
-            "documents_embedded": total_embedded,
+            "documents_embedded": len(documents),
             "namespace": self.namespace,
             "index_name": self.index_name,
             "embedding_model": self.embedding_model,
@@ -223,39 +189,17 @@ class EmbeddingService:
         return result
     
     def delete_namespace(self) -> bool:
-        """
-        Hapus semua vectors di namespace current.
-        
-        HATI-HATI: Ini akan menghapus semua data di namespace!
-        Berguna untuk reset atau update knowledge base.
-        
-        Returns:
-            bool: True jika berhasil
-        """
+        """Hapus semua vectors di namespace current."""
         try:
-            self.index.delete(
-                delete_all=True,
-                namespace=self.namespace
-            )
-            log_app(
-                "info",
-                f"Deleted all vectors in namespace",
-                namespace=self.namespace
-            )
+            self.index.delete(delete_all=True, namespace=self.namespace)
+            log_app("info", f"Deleted all vectors in namespace", namespace=self.namespace)
             return True
         except Exception as e:
             self.logger.log_error(e, context="Delete namespace")
             return False
     
     def get_index_stats(self) -> Dict[str, Any]:
-        """
-        Get statistik index Pinecone.
-        
-        Berguna untuk monitoring dan debugging.
-        
-        Returns:
-            dict: Statistik index
-        """
+        """Get statistik index Pinecone."""
         try:
             stats = self.index.describe_index_stats()
             return {
@@ -272,28 +216,6 @@ def embed_documents(
     documents: List[Document],
     namespace: Optional[str] = None
 ) -> Dict[str, Any]:
-    """
-    Convenience function untuk embed dokumen.
-    
-    Wrapper sederhana yang membuat EmbeddingService
-    dan langsung melakukan embedding.
-    
-    Args:
-        documents: List dokumen untuk di-embed
-        namespace: Namespace Pinecone (optional)
-    
-    Returns:
-        dict: Hasil embedding
-    
-    Contoh:
-        from utils import load_markdown_document, split_documents
-        from services import embed_documents
-        
-        docs = load_markdown_document("knowledge.md")
-        chunks = split_documents(docs)
-        
-        result = embed_documents(chunks)
-        print(f"Berhasil embed {result['documents_embedded']} chunks")
-    """
+    """Convenience function untuk embed dokumen."""
     service = EmbeddingService(namespace=namespace)
     return service.embed_documents(documents)
