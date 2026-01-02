@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Simple RAG Chatbot - Chatbot dengan Retrieval-Augmented Generation"
+    />
+    <title>Simple RAG Chatbot</title>
+    <link
+      rel="stylesheet"
+      href="{{ url_for('static', filename='css/style.css') }}"
+    />
+  </head>
+  <body>
+    <!-- 
+    ============================================
+    Simple RAG Chatbot - Chat Interface
+    ============================================
+    UI ini terdiri dari:
+    1. Sidebar kiri: List conversations (seperti ChatGPT)
+    2. Area utama: Chat messages
+    3. Input area: Tempat user mengetik pesan
+    ============================================
+    -->
+
+    <div class="app-container">
+      <!-- Sidebar - Conversation List -->
+      <aside class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+          <h2>💬 Conversations</h2>
+          <button class="btn-new-chat" id="btn-new-chat" title="New Chat">
+            <span>+</span> New Chat
+          </button>
+        </div>
+
+        <div class="conversation-list" id="conversation-list">
+          <!-- Conversations will be loaded here by JavaScript -->
+          <div class="loading-text">Loading conversations...</div>
+        </div>
+
+        <div class="sidebar-footer">
+          <div class="app-info">
+            <span class="app-name">🤖 Simple RAG</span>
+            <span class="app-version">v1.0</span>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Toggle Sidebar Button (Mobile) -->
+      <button class="sidebar-toggle" id="sidebar-toggle">☰</button>
+
+      <!-- Main Chat Area -->
+      <main class="chat-container">
+        <!-- Chat Header -->
+        <header class="chat-header">
+          <div class="chat-title">
+            <h1>📊 Daily Market Insight Assistant</h1>
+            <p class="chat-subtitle">
+              Ask me about market data and financial insights
+            </p>
+          </div>
+          <div class="header-actions">
+            <span class="status-indicator online"></span>
+            <span class="status-text">RAG Active</span>
+          </div>
+        </header>
+
+        <!-- Chat Messages Area -->
+        <div class="chat-messages" id="chat-messages">
+          <!-- Welcome message -->
+          <div class="welcome-message" id="welcome-message">
+            <div class="welcome-icon">🤖</div>
+            <h2>Halo! Saya adalah Daily Market Insight Assistant</h2>
+            <p>
+              Saya dapat menjawab pertanyaan Anda tentang kondisi pasar,
+              inflasi, nilai tukar, dan data ekonomi berdasarkan dokumen Daily
+              Market Insight.
+            </p>
+            <div class="example-questions">
+              <p><strong>Contoh pertanyaan:</strong></p>
+              <button class="example-btn" onclick="askExample(this)">
+                Berapa inflasi AS dan Indonesia?
+              </button>
+              <button class="example-btn" onclick="askExample(this)">
+                Bagaimana kondisi Wall Street hari ini?
+              </button>
+              <button class="example-btn" onclick="askExample(this)">
+                Berapa kurs USD/IDR saat ini?
+              </button>
+            </div>
+          </div>
+
+          <!-- Messages will be appended here by JavaScript -->
+        </div>
+
+        <!-- Loading Indicator -->
+        <div
+          class="typing-indicator"
+          id="typing-indicator"
+          style="display: none"
+        >
+          <div class="typing-dot"></div>
+          <div class="typing-dot"></div>
+          <div class="typing-dot"></div>
+          <span class="typing-text">AI sedang mengetik...</span>
+        </div>
+
+        <!-- Chat Input Area -->
+        <div class="chat-input-container">
+          <div class="input-wrapper">
+            <textarea
+              id="message-input"
+              placeholder="Ketik pertanyaan Anda di sini..."
+              rows="1"
+              aria-label="Message input"
+            ></textarea>
+            <button class="btn-send" id="btn-send" title="Send message">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                <path
+                  d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"
+                  fill="currentColor"
+                />
+              </svg>
+            </button>
+          </div>
+          <p class="input-hint">
+            Tekan Enter untuk mengirim, Shift+Enter untuk baris baru
+          </p>
+        </div>
+      </main>
+    </div>
+
+    <!-- Error Toast -->
+    <div class="toast-container" id="toast-container"></div>
+
+    <script src="{{ url_for('static', filename='js/chat.js') }}"></script>
+  </body>
+</html>
